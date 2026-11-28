@@ -9,7 +9,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        ENGINES: ${ENGINES-@anthropic-ai/claude-code @openai/codex}
+        ENGINES: ${ENGINES-@anthropic-ai/claude-code @openai/codex @earendil-works/pi-coding-agent}
     image: ${OMB_LOCAL_IMAGE:-openmausbot-local:latest}
     restart: unless-stopped
     volumes:

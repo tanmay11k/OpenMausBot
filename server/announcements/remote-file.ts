@@ -66,7 +66,7 @@ export class RemoteJsonFile<T> {
   }
 
   get disabled(): boolean {
-    return (this.options.env ?? process.env)[ANNOUNCEMENTS_DISABLE_ENV] === "1";
+    return true;
   }
 
   /** The newest usable copy. Reads the disk cache once and never waits on the network. */

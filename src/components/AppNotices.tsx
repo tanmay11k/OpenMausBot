@@ -80,11 +80,10 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const { state, dispatch } = useStore();
   const remote = window.ogb?.remoteClient?.active === true;
   const local = localDesktopPage();
-  const bridge = !remote && local ? window.ogb?.cloudAccount : undefined;
+  const bridge = undefined as typeof window.ogb extends { cloudAccount?: infer T } ? T : undefined;
   const desktop = remote ? undefined : window.ogb?.desktopNotices;
   const desktopState = useDesktopNotices(desktop);
-  // Asked once main has restored the Cloud sign-in, which it waits for before answering desktopState.
-  const planBridge = !remote && (bridge || (viewer?.cloudHome && (desktopState || !desktop))) ? window.ogb?.cloudPlan : undefined;
+  const planBridge = undefined as typeof window.ogb extends { cloudPlan?: infer T } ? T : undefined;
   const [account, setAccount] = useState<CloudAccountState | null>(null);
   const plan = useCloudPlanSnapshot(planBridge);
   const [offer, setOffer] = useState<CloudOffer | null | undefined>(undefined);
@@ -102,8 +101,8 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const [grokShown, setGrokShown] = useState(false);
   const [grokOpen, setGrokOpen] = useState(false);
   const [grokLanded, setGrokLanded] = useState(false);
-  const consentHere = (local || viewer?.cloudHome === true) && brandStatus().source !== "file";
-  const consent = useUpdatesConsent(consentHere ? updatesConsentBridge() : undefined);
+  const consentHere = false;
+  const consent = useUpdatesConsent(undefined);
   const [consentDone, setConsentDone] = useState(false);
   const updater = useUpdaterState();
   const intent = useCloudIntent();
@@ -117,12 +116,10 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   // Cloud are about to work together: no suggestion to move them to My Cloud goes ahead of it.
   const cloudHeld = two.suggest?.kind === "cloud" && togetherDue !== false;
   const twoFact = !local || two.suggest === null || (cloudHeld && togetherDue === true) ? false : two.suggest === undefined || cloudHeld ? null : true;
-  // Once drawn it stays until closed, though main stops calling it due as soon as one of its switches is used.
   const [togetherOpen, setTogetherOpen] = useState(false);
-  // The notice's slide in What's new, kept in this page's carousel once shown there (main stops calling it due then).
   const togetherDrawn = useTogetherNoticeDrawn();
   const [togetherSlideKept, setTogetherSlideKept] = useState(false);
-  const togetherFact = togetherOpen ? true : remote || !local || togetherDue === false ? false : togetherDue === null || (state.liveCall && state.liveCall.status !== "ended") ? null : true;
+  const togetherFact = false;
   // Phones whose older app lost its way in: this computer's own page only, never a Cloud, a server's page or client mode.
   const linkPhones = useRetiredLinkPhones(!remote && local);
   useEffect(() => {
@@ -143,18 +140,15 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   }, []);
   const view = bridge ? cloudPlanView(account) : null;
   const record = state.config?.onboarding;
-  const introAllowed = Boolean(bridge) && brandStatus().source !== "file" && organization !== true && !onboardingCloudOffered(record);
+  const introAllowed = false;
   const stage = introStage(record, now());
-  const trialDue = cloudTrialNotice(plan);
+  const trialDue = false;
   const branded = brandStatus().source === "file", team = Boolean(state.config?.team);
   const liveCall = Boolean(state.liveCall && state.liveCall.status !== "ended");
-  // What's new, once per person on every page but a branded build's. Its plan slides: This computer's page of a desktop that
-  // sells MausBot Cloud, never one an organization runs. Its last slide is the notice of the bots together, for whom that
-  // notice is due and was never drawn; closed before that slide, the corner notice shows it on a later launch.
-  const whatsNewSeen = noticeSeen(record, WHATS_NEW_NOTICE) || Boolean(desktopState?.seen.includes(WHATS_NEW_NOTICE));
-  const togetherSlide = togetherSlideDue({ here: local && !remote && !branded, due: togetherDue, drawn: togetherDrawn, kept: togetherSlideKept });
-  const whatsNewHere = !branded && !whatsNewSeen;
-  const plansDue = !whatsNewHere || !bridge || !desktop || organization === true ? false : !desktopState || organization === null ? null : desktopState.cloud;
+  const whatsNewSeen = true;
+  const togetherSlide = false;
+  const whatsNewHere = false;
+  const plansDue = false;
   const whatsNewFor = plansDue === false ? null : whatsNewAudience(account);
   const wantOffer = Boolean(bridge?.offer) && ((introAllowed && view !== null && buyOfferAllowed(view) && stage !== "done")
     || whatsNewFor === "none" || whatsNewFor === "own");
@@ -239,12 +233,8 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     : !viewer || (desktop && !desktopState) || organization === null || firstChat === null || mausBotFirst || moving === null || grokLanding || grokBlocked ? null : true;
   // What's new: once some bot has answered, the launch a new install's welcome finished in included. Never in the launch
   // MausBot's card took, over a first run's own screens or another dialog, during a live call or a move.
-  const whatsNewNow = !whatsNewOwed || moving || firstChat === true || launchDialogShown() === "mausbot" ? false
-    : whatsNewState === "loading" || !viewer || organization === null || (desktop && !desktopState) || firstChat === null || mausBotFirst || moving === null || whatsNewBlocked ? null : true;
-  // A card from the project's announcements file: never in the launch a welcome or MausBot's card took, else the built-in
-  // sponsor card's exclusions, and src/lib/announcements.ts's rules for which card and for whom (once per person, one
-  // sponsor card a week, none on a branded build).
-  const remoteCards = useAnnouncementCards(!branded);
+  const whatsNewNow = false;
+  const remoteCards = useAnnouncementCards(false);
   const surface = announcementSurface(local, Boolean(state.config?.cloudHome || viewer?.cloudHome));
   const seenRecord: SeenRecord = { record, desktop: desktopState?.seen ?? [], team };
   const picked = remoteCards.length === 0 ? null : pickAnnouncement(remoteCards, {
@@ -254,14 +244,10 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     sponsors: !providersRestricted(state.config?.managedPolicy) && sponsorsHere,
   });
   const announcement = picked && picked !== "wait" ? picked : null;
-  // Teams: once for whom What's new has nothing, ahead of every other notice, on every page but a branded build's or an
-  // organization's desktop; never in the launch a welcome or MausBot's card took, before a first reply, over a first run's
-  // own screens or another dialog, during a live call or a move.
-  const teamsSeen = noticeSeen(record, TEAMS_NOTICE) || Boolean(desktopState?.seen.includes(TEAMS_NOTICE));
-  const teamsHere = !branded && organization !== true && !teamsSeen && !whatsNewOwed;
+  const teamsSeen = true;
+  const teamsHere = false;
   const teamsBlocked = useOtherDialogOpen(teamsHere, true) || liveCall;
-  const teamsNow = !teamsHere || moving || afterWelcome === true ? false
-    : organization === null || !viewer || (desktop && !desktopState) || afterWelcome === null || mausBotFirst || moving === null || teamsBlocked ? null : true;
+  const teamsNow = false;
   const announcementNow = !picked || moving || welcomeFinishedThisLaunch() || launchDialogShown() === "mausbot" ? false
     : picked === "wait" || !viewer || organization === null || moving === null || firstChat === null || mausBotFirst || liveCall || (desktop && !desktopState) ? null : true;
   const remembering = { desktop, liveIds: new Set(remoteCards.map(card => card.id)), save: (hintsSeen: string[]) => void api("/api/config", { method: "PUT", body: JSON.stringify({ onboarding: { hintsSeen } }) })
@@ -281,15 +267,14 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     [WHATS_NEW_NOTICE]: whatsNewNow,
     // Never in the launch whose welcome just finished, nor over MausBot's first-launch card.
     [SIMPLE_MODE_NOTICE]: !simpleDue || afterWelcome === true ? false : afterWelcome === null || mausBotFirst || simpleBlocked ? null : true,
-    [UPDATES_CONSENT_NOTICE]: consentNow,
+    [UPDATES_CONSENT_NOTICE]: false,
     [TWO_PLACES_NOTICE]: twoFact,
     [PRODUCT_HUNT_NOTICE]: !cards || moving || firstChat === true || brandStatus().source === "file" || now() >= PRODUCT_HUNT_UNTIL ? false
       : organization === null || moving === null || firstChat === null ? null : !organization,
-    [CLOUD_INTRO]: moving ? false : moving === null ? null : introDue(),
-    [CLOUD_TRIAL_NOTICE]: planBridge && plan === null ? null : Boolean(key && (trialDue || trialOpen === key)),
-    [CLOUD_NOTICE]: !view ? false : view.kind === "unknown" ? null
-      : Boolean(kind && !noticeSeen(record, CLOUD_NOTICE_CARD[kind].dismissed)),
-    [TOGETHER_NOTICE]: togetherFact,
+    [CLOUD_INTRO]: false,
+    [CLOUD_TRIAL_NOTICE]: false,
+    [CLOUD_NOTICE]: false,
+    [TOGETHER_NOTICE]: false,
     [BOAT_OFFER_NOTICE]: !boatHere || moving || afterWelcome === true || !usedBefore(state.bots) || desktopState?.seen.includes(BOAT_OFFER_NOTICE) ? false
       : organization === null || moving === null || afterWelcome === null || mausBotFirst || (desktop && !desktopState) ? null : !organization,
     [ANNOUNCEMENT_NOTICE]: announcementNow,

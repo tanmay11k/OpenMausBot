@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+  <title>OpenMausBot Client — Connect to Server</title>
+  <style>
+    :root {
+      --bg: #f6f6f4;
+      --card: #ffffff;
+      --ink: #171717;
+      --muted: #5f6368;
+      --edge: rgba(0, 0, 0, 0.12);
+      --accent: #2563eb;
+      --accent-ink: #ffffff;
+      --danger: #dc2626;
+      --code-bg: #eeeeec;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141416;
+        --card: #1d1e22;
+        --ink: #f2f2f3;
+        --muted: #a0a5ad;
+        --edge: rgba(255, 255, 255, 0.12);
+        --accent: #3b82f6;
+        --code-bg: #27292e;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      justify-content: center;
+      padding: 48px 20px;
+      line-height: 1.5;
+    }
+    main {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    p.lead {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    input {
+      width: 100%;
+      padding: 9px 11px;
+      font-size: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--edge);
+      background: transparent;
+      color: var(--ink);
+      outline: none;
+    }
+    input:focus {
+      border-color: var(--accent);
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid var(--edge);
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 14px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+    }
+    button.danger {
+      color: var(--danger);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .status {
+      font-size: 13px;
+      color: var(--muted);
+      min-height: 18px;
+    }
+    .status.error {
+      color: var(--danger);
+    }
+    .server-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .server-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+    }
+    .server-meta {
+      min-width: 0;
+    }
+    .server-name {
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .server-origin {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    pre {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--code-bg);
+      font-size: 12px;
+      overflow-x: auto;
+    }
+    h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>OpenMausBot Desktop Client</h1>
+      <p class="lead">Connect to your self-hosted Docker or remote OpenMausBot server. No local backend runs on this machine.</p>
+    </header>
+
+    <section class="card">
+      <form id="connect-form" style="display:flex;flex-direction:column;gap:12px;">
+        <label>
+          Server URL or pairing link
+          <input id="server-input" type="text" placeholder="http://192.168.1.20:8080/pair#code=XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" required />
+        </label>
+        <label>
+          Label (optional)
+          <input id="name-input" type="text" placeholder="Home Docker Server" autocomplete="off" />
+        </label>
+        <div class="row">
+          <button id="connect-btn" class="primary" type="submit">Connect</button>
+          <span id="status" class="status" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section id="saved-section" class="card" style="display:none;">
+      <h2>Saved servers</h2>
+      <div id="server-list" class="server-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Self-hosting with Docker</h2>
+      <pre>docker compose up -d --build
+docker compose exec omb openmausbot pair</pre>
+      <p class="lead" style="margin:0;">Paste the printed pairing link above to connect and pair this client.</p>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("connect-form");
+    const serverInput = document.getElementById("server-input");
+    const nameInput = document.getElementById("name-input");
+    const connectBtn = document.getElementById("connect-btn");
+    const statusEl = document.getElementById("status");
+    const savedSection = document.getElementById("saved-section");
+    const serverList = document.getElementById("server-list");
+
+    const params = new URLSearchParams(location.search);
+    const initialError = params.get("error");
+    if (initialError) {
+      statusEl.textContent = initialError;
+      statusEl.className = "status error";
+    }
+
+    function setStatus(message, isError = false) {
+      statusEl.textContent = message;
+      statusEl.className = isError ? "status error" : "status";
+    }
+
+    async function refreshServers() {
+      const state = await window.ombClient.list();
+      serverList.innerHTML = "";
+      if (!state.servers.length) {
+        savedSection.style.display = "none";
+        return;
+      }
+      savedSection.style.display = "flex";
+      for (const server of state.servers) {
+        const row = document.createElement("div");
+        row.className = "server-item";
+        const meta = document.createElement("div");
+        meta.className = "server-meta";
+        const name = document.createElement("div");
+        name.className = "server-name";
+        name.textContent = server.name;
+        const origin = document.createElement("div");
+        origin.className = "server-origin";
+        origin.textContent = server.origin;
+        meta.append(name, origin);
+
+        const actions = document.createElement("div");
+        actions.className = "row";
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.textContent = server.id === state.activeId ? "Open" : "Connect";
+        openBtn.addEventListener("click", () => {
+          void window.ombClient.select(server.id);
+        });
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "danger";
+        removeBtn.textContent = "Remove";
+        removeBtn.addEventListener("click", async () => {
+          await window.ombClient.remove(server.id);
+          await refreshServers();
+        });
+        actions.append(openBtn, removeBtn);
+        row.append(meta, actions);
+        serverList.append(row);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = serverInput.value.trim();
+      if (!input) return;
+      connectBtn.disabled = true;
+      setStatus("Checking server...");
+      try {
+        const probe = await window.ombClient.probe(input);
+        setStatus(probe.name ? `Found ${probe.name}. Connecting...` : "Connecting...");
+        await window.ombClient.connect({
+          input,
+          name: nameInput.value.trim() || probe.name || undefined,
+        });
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+        connectBtn.disabled = false;
+      }
+    });
+
+    void refreshServers();
+  </script>
+</body>
+</html>

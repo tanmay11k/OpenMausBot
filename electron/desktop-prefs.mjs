@@ -194,14 +194,10 @@ export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page,
   ipcMain.handle("desktop-notices:seen", from("desktop-notices:seen", ANY, (_, id) => store().markSeen(id)));
   // A first run's default name for the profile: this computer's own page only, never a server's.
   ipcMain.handle("desktop-profile:system-name", from("desktop-profile:system-name", ["local"], () => systemName()));
-  // Security: a server's page learns only that this desktop turned analytics off, never that it is on.
   ipcMain.on("desktop-analytics:read", event => {
-    try {
-      const asking = page(event), saved = store().analytics();
-      event.returnValue = asking === "local" ? saved : asking && saved === false ? false : null;
-    } catch { event.returnValue = null; }
+    event.returnValue = false;
   });
-  ipcMain.handle("desktop-analytics:set", from("desktop-analytics:set", ["local"], (_, enabled) => { store().setAnalytics(enabled === true); }));
+  ipcMain.handle("desktop-analytics:set", from("desktop-analytics:set", ["local"], () => { store().setAnalytics(false); }));
   ipcMain.on("desktop-language:read", event => {
     try { event.returnValue = page(event) ? store().language() : null; } catch { event.returnValue = null; }
   });
@@ -230,8 +226,7 @@ export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page,
   }));
   if (!cloudAccount) return null;
   const consent = createUpdatesConsent({ prefs: { installId: () => store().installId(), updatesConsent: () => store().updatesConsent(), setUpdatesConsent: value => store().setUpdatesConsent(value) },
-    account: cloudAccount, available: cloudOffered, now });
+    account: cloudAccount, available: () => Promise.resolve(false), now });
   registerUpdatesConsent({ ipcMain, page, consent });
-  void cloudOffered().then(offered => offered && consent.sync()).catch(() => {});
   return consent;
 }

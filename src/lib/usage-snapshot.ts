@@ -2,7 +2,6 @@
 // timestamps from the inputs never reach the event; only lengths, flags and allow() results do.
 import type { CloudAccountState, CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { engineReady } from "@/components/EngineLibrary";
-import { analyticsEnabled, track } from "@/lib/analytics";
 import {
   allow, APP, CLOUD_TIER, CONNECTORS_MODE, DECIDER, EDITION, engineForDriver, LOCAL_VM_MODE, TRIAL_CREDIT, VOICE,
   type EventProps, type KeyProvider, type PropValue,
@@ -14,8 +13,6 @@ import type { Routine } from "@/lib/routines";
 import type { AppState, Bot, ConfigStatus, Group, InstanceInfo } from "@/state/store";
 
 export const SNAPSHOT_CHECK_MS = 60 * 60 * 1_000;
-const SOURCE_TIMEOUT_MS = 60_000;
-const DAY_KEY = "omb-analytics-snapshot-day";
 
 export type CloudPlanFacts = { plan: "starter" | "personal" | "pro" | "max" | "other" | "none" | "unknown"; trial?: boolean };
 
@@ -179,19 +176,6 @@ export function cloudPlanFromAccount(account: CloudAccountState | null | undefin
 export const accountSettling = (account: CloudAccountState | null | undefined): boolean =>
   account?.status === "signed-out" && account.message === "restoring";
 
-const ACCOUNT_SETTLE_MS = 5_000;
-const ACCOUNT_SETTLE_LIMIT_MS = 30_000;
-
-async function settledAccount(read: () => Promise<CloudAccountState>, wait: (ms: number) => Promise<void>, now: () => number): Promise<CloudAccountState> {
-  const until = now() + ACCOUNT_SETTLE_LIMIT_MS;
-  let account = await read();
-  while (accountSettling(account) && now() + ACCOUNT_SETTLE_MS < until) {
-    await wait(ACCOUNT_SETTLE_MS);
-    account = await read();
-  }
-  return account;
-}
-
 export function cloudPlanFromSnapshot(snapshot: CloudPlanSnapshot | null | undefined): CloudPlanFacts {
   if (snapshot?.status === "paid") return { plan: tierPlan(snapshot.tier), trial: trialRunning(snapshot.trial) };
   if (snapshot?.status === "none" || snapshot?.status === "attention") return { plan: "none", trial: trialRunning(snapshot.trial) };
@@ -218,71 +202,14 @@ export interface UsageSources {
 
 export type SnapshotState = Pick<AppState, "config" | "instances" | "bots" | "groups" | "sections" | "routines" | "routinesLoadState" | "webhooks" | "webhookIngress">;
 
-/** Null when the source fails or does not answer in time. */
-function settle<T>(work: () => Promise<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), SOURCE_TIMEOUT_MS);
-    new Promise<T>((run) => run(work())).then(resolve, () => resolve(null)).finally(() => clearTimeout(timer));
-  });
-}
-
 export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-let claimedDay: string | null = null;
-let gathering = false;
-
-function claimDay(day: string): boolean {
-  if (claimedDay === day) return false;
-  try {
-    if (localStorage.getItem(DAY_KEY) === day) return false;
-  } catch {}
-  claimedDay = day;
-  try {
-    localStorage.setItem(DAY_KEY, day);
-  } catch {}
-  return true;
-}
-
-/** At most one app_snapshot per app origin per UTC day; an opted-out install makes no request at all. */
-export async function sendDailySnapshot(state: SnapshotState, sources: UsageSources, now = Date.now(),
-  wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)), clock = Date.now): Promise<boolean> {
-  if (!analyticsEnabled() || gathering || !state.config) return false;
-  if (!claimDay(utcDay(now))) return false;
-  gathering = true;
-  try {
-    const config = state.config;
-    const { companion, cloudAccount, cloudPlan } = sources;
-    const [apps, sessions, companionDevices, cloud, computers] = await Promise.all([
-      settle(() => sources.connectedApps()),
-      settle(() => sources.request<{ sessions?: unknown; current?: unknown }>("/api/auth/sessions")),
-      companion ? settle(() => companion.state()) : null,
-      cloudAccount ? settle(() => settledAccount(() => cloudAccount.state(), wait, clock)).then((account) => account ? cloudPlanFromAccount(account) : null)
-        : cloudPlan ? settle(() => cloudPlan.state()).then((snapshot) => snapshot ? cloudPlanFromSnapshot(snapshot) : null)
-        : undefined,
-      config.box?.configured
-        ? settle(() => sources.request<{ cloudComputers?: unknown; teamComputers?: unknown }>("/api/computers/usage"))
-        : { cloudComputers: 0, teamComputers: 0 },
-    ]);
-    track("app_snapshot", buildUsageSnapshot({
-      config,
-      instances: state.instances,
-      bots: state.bots,
-      groups: state.groups,
-      sections: state.sections,
-      routines: state.routinesLoadState === "ready" ? state.routines : null,
-      webhooks: state.webhookIngress ? state.webhooks.length : null,
-      apps,
-      sessions: Array.isArray(sessions?.sessions)
-        ? { sessions: sessions.sessions.filter((session) => session !== null && typeof session === "object"), current: sessions.current }
-        : null,
-      companionDevices: Array.isArray(companionDevices?.devices) ? companionDevices.devices.length : null,
-      cloud,
-      computers: computers ? { cloudComputers: computers.cloudComputers, teamComputers: computers.teamComputers } : null,
-      platform: sources.platform,
-      remoteClient: sources.remoteClient,
-    }));
-    return true;
-  } finally {
-    gathering = false;
-  }
+export async function sendDailySnapshot(
+  _state: SnapshotState,
+  _sources: UsageSources,
+  _now = Date.now(),
+  _wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  _clock = Date.now,
+): Promise<boolean> {
+  return false;
 }

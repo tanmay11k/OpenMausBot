@@ -6,29 +6,11 @@ import {
   TRIAL_CREDIT, VOICE,
 } from "./analytics-allowlist";
 import {
-  buildUsageSnapshot, cloudPlanFromAccount, cloudPlanFromSnapshot, type SnapshotState, type UsageInput, type UsageSources,
+  buildUsageSnapshot, cloudPlanFromAccount, cloudPlanFromSnapshot, sendDailySnapshot, type SnapshotState, type UsageInput, type UsageSources,
 } from "./usage-snapshot";
 
 const HOSTILE = "sk-ant-api03-HOSTILE-0123456789";
 const DAY = Date.parse("2026-10-15T09:00:00.000Z");
-const NEXT_DAY = Date.parse("2026-10-16T00:00:01.000Z");
-
-const ph = vi.hoisted(() => ({
-  captured: [] as Array<{ event: string; props: Record<string, unknown> }>,
-  module: () => ({
-    default: {
-      init: () => {},
-      has_opted_out_capturing: () => false,
-      opt_in_capturing: () => {},
-      opt_out_capturing: () => {},
-      register: () => {},
-      unregister: () => {},
-      capture: (event: string, props?: Record<string, unknown>) => void ph.captured.push({ event, props: props ?? {} }),
-      identify: () => {},
-    },
-  }),
-}));
-vi.mock("posthog-js", () => ph.module());
 
 const storage = new Map<string, string>();
 const memoryStorage = {
@@ -39,35 +21,9 @@ const memoryStorage = {
 
 beforeEach(() => {
   storage.clear();
-  ph.captured = [];
   vi.stubGlobal("localStorage", memoryStorage);
 });
 afterEach(() => vi.unstubAllGlobals());
-
-const DOCUMENTED = [
-  "key_providers", "key_count", "has_boat_key", "cloud_computer_source", "cloud_computers", "team_computers", "bots_cloud_boat",
-  "bots_cloud_vps", "bots", "bots_local_vm", "bots_this_computer", "bots_browser", "bots_off", "bots_auto", "rooms", "bot_channels",
-  "teams", "routines", "routines_enabled", "routines_cloud", "routines_room_goal", "routines_once", "routines_daily",
-  "routines_interval", "routines_cron", "webhooks", "engines", "engine_count", "custom_endpoints", "trial_credit", "apps",
-  "apps_connected", "connectors_mode", "local_vm_mode", "vps_configured", "voice", "voice_included", "decider", "decider_included",
-  "live_calls", "phones_paired", "paired_devices", "phone_paired", "members", "cloud_home", "cloud_plan", "cloud_trial", "edition",
-  "org_managed", "onboarded", "first_turn", "platform", "remote_client",
-];
-
-const WORDS: Record<string, readonly string[]> = {
-  key_providers: KEY_PROVIDER, cloud_computer_source: CLOUD_COMPUTER_SOURCE, engines: [...ENGINE, "other"], trial_credit: TRIAL_CREDIT,
-  apps: [...APP, "other"], connectors_mode: [...CONNECTORS_MODE, "other"], local_vm_mode: [...LOCAL_VM_MODE, "other"],
-  voice: [...VOICE, "other"], decider: [...DECIDER, "other"], cloud_plan: CLOUD_PLAN, edition: [...EDITION, "other"], platform: PLATFORM,
-};
-
-function expectOnlyCountsFlagsAndWords(props: Record<string, unknown>) {
-  for (const [key, value] of Object.entries(props)) {
-    if (typeof value === "number") expect(Number.isInteger(value) && value >= 0, key).toBe(true);
-    else if (typeof value === "string") expect(WORDS[key], key).toContain(value);
-    else if (Array.isArray(value)) for (const word of value) expect(WORDS[key], key).toContain(word);
-    else expect(typeof value, key).toBe("boolean");
-  }
-}
 
 const instance = (instanceId: string, driverKind: string, extra: Record<string, unknown> = {}) => ({
   instanceId, driverKind, displayName: HOSTILE,
@@ -178,178 +134,13 @@ function hostileSources(overrides: Partial<UsageSources> = {}): UsageSources & {
   };
 }
 
-async function freshModules() {
-  vi.resetModules();
-  vi.doMock("posthog-js", () => ph.module());
-  const analytics = await import("./analytics");
-  const snapshot = await import("./usage-snapshot");
-  await analytics.initAnalytics();
-  return { analytics, snapshot };
-}
-
-const snapshots = () => ph.captured.filter(({ event }) => event === "app_snapshot").map(({ props }) => props);
-
 describe("the daily usage snapshot", () => {
-  it("counts what is set up from a workspace full of names, keys, ids and addresses, and sends none of them", async () => {
-    const { snapshot } = await freshModules();
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY)).toBe(true);
-    const [sent] = snapshots();
-    expect(sent).toEqual({
-      key_providers: ["anthropic", "openai_compat", "boat", "composio", "opencode_go", "fish_audio", "jev", "custom_image", "openai_live"],
-      key_count: 9, has_boat_key: true, cloud_computer_source: "own_key", cloud_computers: 3, team_computers: 1,
-      bots_cloud_boat: 2, bots_cloud_vps: 1, bots: 9, bots_local_vm: 1, bots_this_computer: 1, bots_browser: 1, bots_off: 1, bots_auto: 2,
-      rooms: 2, bot_channels: 1, teams: 2,
-      routines: 4, routines_enabled: 3, routines_cloud: 1, routines_room_goal: 1, routines_once: 1, routines_daily: 1, routines_interval: 1, routines_cron: 1,
-      webhooks: 1, engines: ["claude", "openai_compat", "other"], engine_count: 4, custom_endpoints: 1, trial_credit: "used_up",
-      apps: ["gmail", "other"], apps_connected: 4, connectors_mode: "self_hosted", local_vm_mode: "per_bot", vps_configured: true,
-      voice: "fish", voice_included: false, decider: "jev", decider_included: false, live_calls: true,
-      phones_paired: 2, paired_devices: 2, phone_paired: true, members: 1,
-      cloud_home: false, cloud_plan: "max", cloud_trial: true, edition: "enterprise", org_managed: true, onboarded: true, first_turn: true,
-      platform: "desktop", remote_client: false,
-    });
-    expect(Object.keys(sent!).sort()).toEqual([...DOCUMENTED].sort());
-    expectOnlyCountsFlagsAndWords(sent!);
-    const wire = JSON.stringify(ph.captured);
-    for (const fragment of [HOSTILE, "HOSTILE", "example.com", "mausbot.cloud", "iPhone", "Owner", "3f0c2b1e", "/Users/"]) expect(wire).not.toContain(fragment);
-  });
-
-  it("sends once per UTC day, writing the day before it gathers, and again after midnight", async () => {
-    const { snapshot } = await freshModules();
-    let release!: () => void;
-    const slow = hostileSources({ connectedApps: () => new Promise((resolve) => { release = () => resolve({ services: {}, authoritative: true }); }) });
-    const first = snapshot.sendDailySnapshot(hostileState(), slow, DAY);
-    expect(storage.get("omb-analytics-snapshot-day")).toBe("2026-10-15");
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY + 60_000)).toBe(false);
-    release();
-    expect(await first).toBe(true);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY + 3_600_000)).toBe(false);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), NEXT_DAY)).toBe(true);
-    expect(snapshots()).toHaveLength(2);
-    expect(storage.get("omb-analytics-snapshot-day")).toBe("2026-10-16");
-  });
-
-  it("sends nothing on a page that already sent today, as another window of the same app would have", async () => {
-    storage.set("omb-analytics-snapshot-day", "2026-10-15");
-    const { snapshot } = await freshModules();
-    const sources = hostileSources();
-    expect(await snapshot.sendDailySnapshot(hostileState(), sources, DAY)).toBe(false);
-    expect(sources.calls).toEqual([]);
-    expect(snapshots()).toEqual([]);
-  });
-
-  it("sends once per page load when storage throws, through the page's own memory", async () => {
-    const { snapshot } = await freshModules();
-    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY)).toBe(true);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY + 1_000)).toBe(false);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), NEXT_DAY)).toBe(true);
-    expect(snapshots()).toHaveLength(2);
-  });
-
-  it("waits for the config without spending the day", async () => {
-    const { snapshot } = await freshModules();
-    const sources = hostileSources();
-    expect(await snapshot.sendDailySnapshot({ ...hostileState(), config: null }, sources, DAY)).toBe(false);
-    expect(sources.calls).toEqual([]);
-    expect(await snapshot.sendDailySnapshot(hostileState(), sources, DAY)).toBe(true);
-  });
-
-  it("asks no Boat question and counts no cloud computers without a Boat account", async () => {
-    const { snapshot } = await freshModules();
-    const state = hostileState();
-    const sources = hostileSources();
-    await snapshot.sendDailySnapshot({ ...state, config: { ...state.config!, box: { configured: false } } }, sources, DAY);
-    expect(sources.calls).not.toContain("/api/computers/usage");
-    expect(snapshots()[0]).toMatchObject({ cloud_computer_source: "none", cloud_computers: 0, team_computers: 0, has_boat_key: false });
-  });
-
-  it("leaves out what a source could not tell, and still sends the rest", async () => {
-    const { snapshot } = await freshModules();
-    const fail = async () => { throw new Error("unreachable"); };
-    await snapshot.sendDailySnapshot(hostileState(), hostileSources({
-      request: fail, connectedApps: fail, companion: { state: fail }, cloudAccount: { state: fail },
-    }), DAY);
-    const [sent] = snapshots();
-    for (const key of ["cloud_computers", "team_computers", "apps", "apps_connected", "phones_paired", "paired_devices", "phone_paired", "members", "cloud_trial"]) {
-      expect(sent, key).not.toHaveProperty(key);
-    }
-    expect(sent).toMatchObject({ cloud_plan: "unknown", bots: 9, key_count: 9 });
-  });
-
-  it("waits for this computer's saved sign-in to be read before it names the plan", async () => {
-    const { snapshot } = await freshModules();
-    const states = [{ status: "signed-out", message: "restoring" }, { status: "signed-out", message: "restoring" }, { status: "signed-out" }];
-    const waits: number[] = [];
-    await snapshot.sendDailySnapshot(hostileState(), hostileSources({ cloudAccount: { state: async () => states.shift() as never } }), DAY,
-      async (ms) => void waits.push(ms), () => 0);
-    expect(waits).toEqual([5_000, 5_000]);
-    expect(snapshots()[0]).toMatchObject({ cloud_plan: "none" });
-  });
-
-  it("gives up waiting after half a minute and says the plan is unknown", async () => {
-    const { snapshot } = await freshModules();
-    const waits: number[] = [];
-    let clock = 0;
-    await snapshot.sendDailySnapshot(hostileState(), hostileSources({ cloudAccount: { state: async () => ({ status: "signed-out", message: "restoring" }) } }), DAY,
-      async (ms) => { waits.push(ms); clock += ms; }, () => clock);
-    expect(waits).toHaveLength(5);
-    expect(snapshots()[0]).toMatchObject({ cloud_plan: "unknown" });
-  });
-
-  it("counts slow reads of the sign-in toward that half minute", async () => {
-    const { snapshot } = await freshModules();
-    let clock = 0, reads = 0;
-    await snapshot.sendDailySnapshot(hostileState(), hostileSources({
-      cloudAccount: { state: async () => { reads++; clock += 4_000; return { status: "signed-out", message: "restoring" }; } },
-    }), DAY, async (ms) => { clock += ms; }, () => clock);
-    expect(clock).toBeLessThanOrEqual(30_000 + 4_000);
-    expect(reads).toBe(4);
-    expect(snapshots()[0]).toMatchObject({ cloud_plan: "unknown" });
-  });
-
-  it("leaves the plan out on a page with no way to ask it", async () => {
-    const { snapshot } = await freshModules();
-    await snapshot.sendDailySnapshot(hostileState(), hostileSources({ cloudAccount: null, cloudPlan: null }), DAY);
-    expect(snapshots()[0]).not.toHaveProperty("cloud_plan");
-    expect(snapshots()[0]).not.toHaveProperty("cloud_trial");
-  });
-
-  it("reads the plan from a Cloud page's own bridge, and leaves out what only this computer knows", async () => {
-    const { snapshot } = await freshModules();
-    const sources = hostileSources({
-      companion: null, cloudAccount: null, platform: "browser",
-      cloudPlan: { state: async () => ({ status: "paid", tier: "pro", trial: { state: "ending", endsAt: 1, amount: null, chargeAt: null, holdUntil: null } } as never) },
-    });
-    await snapshot.sendDailySnapshot({ ...hostileState(), config: { ...hostileState().config!, cloudHome: true, box: { configured: true, included: true } } }, sources, DAY);
-    const [sent] = snapshots();
-    expect(sent).toMatchObject({ cloud_plan: "pro", cloud_trial: true, cloud_home: true, cloud_computer_source: "included", platform: "browser", paired_devices: 2, phone_paired: true });
-    expect(sent).not.toHaveProperty("phones_paired");
-    expect((sent!.key_providers as string[])).not.toContain("boat");
-  });
-});
-
-describe("an opted-out install", () => {
-  it("captures nothing and asks no server, bridge or provider anything", async () => {
-    storage.set("omb-analytics-opt-out", "1");
-    const { snapshot } = await freshModules();
+  it("never gathers or sends anything", async () => {
     const sources = hostileSources();
     const spies = [vi.spyOn(sources, "request"), vi.spyOn(sources, "connectedApps"), vi.spyOn(sources.companion!, "state"), vi.spyOn(sources.cloudAccount!, "state"), vi.spyOn(sources.cloudPlan!, "state")];
-    expect(await snapshot.sendDailySnapshot(hostileState(), sources, DAY)).toBe(false);
+    expect(await sendDailySnapshot(hostileState(), sources, DAY)).toBe(false);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
-    expect(ph.captured).toEqual([]);
     expect(storage.has("omb-analytics-snapshot-day")).toBe(false);
-  });
-
-  it("drops a snapshot when analytics is switched off while it gathers", async () => {
-    const { analytics, snapshot } = await freshModules();
-    let release!: () => void;
-    const sending = snapshot.sendDailySnapshot(hostileState(), hostileSources({
-      connectedApps: () => new Promise((resolve) => { release = () => resolve({ services: {}, authoritative: true }); }),
-    }), DAY);
-    analytics.setAnalyticsEnabled(false);
-    release();
-    await sending;
-    expect(snapshots()).toEqual([]);
   });
 });
 

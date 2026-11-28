@@ -5,12 +5,6 @@ import { join, sep } from "node:path";
 export const LATEST_RELEASE_URL = "https://api.github.com/repos/milind-soni/OpenMausBot/releases/latest";
 /** Written by .github/workflows/promote-stable.yml: the released version our own Clouds have run for 48 hours. */
 export const STABLE_CHANNEL_URL = "https://raw.githubusercontent.com/milind-soni/OpenMausBot/channels/stable.json";
-const CACHE_MS = 60 * 60_000;
-/** A press of Check for updates looks again unless the last lookup is younger than this. Any session may press it, and
- * GitHub allows a server 60 lookups an hour without a token: presses keep to 12 of them. */
-const FRESH_MS = 5 * 60_000;
-/** How long the last answer stands in when the channel cannot be read: an outage of GitHub is no reason to say nothing. */
-const STALE_MS = 24 * 60 * 60_000;
 
 /** "managed" is a hosted or Cloud server that is updated for its owner. "podman" is deploy/podman's Compose recipe;
  * "podman-service" the rootless service deploy/podman/install.sh writes, whose unit sets OMB_PODMAN_SERVICE. */
@@ -106,9 +100,6 @@ export interface UpdateCheck {
   restart?: boolean;
 }
 
-type Found = { version: string; releaseUrl?: string };
-
-/** One cached lookup an hour, shared by every caller. */
 export function createUpdateChecker(options: {
   current: string;
   install: InstallKind;
@@ -116,79 +107,14 @@ export function createUpdateChecker(options: {
   fetch?: typeof fetch;
   now?: () => number;
 }) {
-  const fetchJson = options.fetch ?? fetch;
-  const now = options.now ?? Date.now;
-  const channel = options.channel ?? "stable";
-  let cached: { at: number; result: UpdateCheck } | undefined;
-  /** The last answer that was read, kept past the hour for a channel that cannot be read for a while. */
-  let lastGood: { at: number; result: UpdateCheck } | undefined;
-  /** The last lookup, when it failed: a press of Check for updates within FRESH_MS gets this error, not a new lookup. */
-  let failed: { at: number; error: unknown } | undefined;
-  let inflight: Promise<UpdateCheck> | undefined;
   const base = (): UpdateCheck => ({
     current: options.current,
     install: options.install,
     available: false,
     ...updateCommand(options.install),
   });
-  const ask = (url: string) => fetchJson(url, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "openmausbot-update-check" },
-    signal: AbortSignal.timeout(8_000),
-  });
 
-  /** Null until a first version has been promoted: the record does not exist yet. */
-  async function stable(): Promise<Found | null> {
-    const response = await ask(STABLE_CHANNEL_URL);
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`The stable channel answered ${response.status}`);
-    const record = await response.json() as { version?: unknown; releaseUrl?: unknown };
-    if (typeof record.version !== "string" || !/^\d+\.\d+\.\d+$/.test(record.version)) throw new Error("The stable channel named no version");
-    return { version: record.version, ...(typeof record.releaseUrl === "string" ? { releaseUrl: record.releaseUrl } : {}) };
-  }
-
-  async function newest(): Promise<Found> {
-    const response = await ask(LATEST_RELEASE_URL);
-    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-    const release = await response.json() as { tag_name?: unknown; html_url?: unknown };
-    if (typeof release.tag_name !== "string") throw new Error("GitHub sent no release tag");
-    return { version: release.tag_name.replace(/^v/, ""), ...(typeof release.html_url === "string" ? { releaseUrl: release.html_url } : {}) };
-  }
-
-  /** `fresh`: someone pressed Check for updates, so an answer from up to an hour ago is not good enough. */
-  return async function check({ fresh = false }: { fresh?: boolean } = {}): Promise<UpdateCheck> {
-    if (options.install === "desktop" || options.install === "managed") return base();
-    if (cached && now() - cached.at < (fresh ? FRESH_MS : CACHE_MS)) return cached.result;
-    if (fresh && failed && now() - failed.at < FRESH_MS) throw failed.error;
-    inflight ??= (async () => {
-      try {
-        const promoted = channel === "stable" ? await stable() : null;
-        const found = promoted ?? await newest();
-        const result: UpdateCheck = {
-          ...base(),
-          channel: promoted ? "stable" : "newest",
-          latest: found.version,
-          available: isNewerVersion(found.version, options.current),
-          ...(found.releaseUrl ? { releaseUrl: found.releaseUrl } : {}),
-          ...updateCommand(options.install, { version: found.version, stable: promoted !== null }),
-        };
-        cached = lastGood = { at: now(), result };
-        failed = undefined;
-        return result;
-      } catch (error) {
-        failed = { at: now(), error };
-        throw error;
-      } finally {
-        inflight = undefined;
-      }
-    })();
-    try {
-      return await inflight;
-    } catch (error) {
-      // Never a fall back to the newest release, which the stable channel has not taken yet: the last answer it gave,
-      // when there is one from the last day, else the error. A press of Check for updates gets the error: an old
-      // answer there reads as "up to date".
-      if (!fresh && lastGood && now() - lastGood.at < STALE_MS) return lastGood.result;
-      throw error;
-    }
+  return async function check(_options: { fresh?: boolean } = {}): Promise<UpdateCheck> {
+    return base();
   };
 }

@@ -1,14 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BUNDLED_MODEL_MANIFEST, engineCatalogFrom } from "./bundled.ts";
 import {
-  MANIFEST_DISABLE_ENV,
-  MANIFEST_ON_DEMAND_TTL_MS,
-  MANIFEST_RETRY_MS,
-  MANIFEST_TTL_MS,
   ModelManifestStore,
   modelManifestCachePath,
   withCliVersionGate,
@@ -41,10 +37,6 @@ function manifest(updatedAt: string, ids = ["synthetic-current"], extra: Partial
 }
 
 const bundled = manifest("2026-11-01T00:00:00Z", ["bundled-model"]);
-
-function json(body: unknown, init: ResponseInit = { status: 200 }): Response {
-  return new Response(typeof body === "string" ? body : JSON.stringify(body), init);
-}
 
 function store(options: Partial<ConstructorParameters<typeof ModelManifestStore>[0]> & { fetch?: typeof fetch; dir?: string } = {}) {
   const { dir = dataDir(), ...rest } = options;
@@ -88,124 +80,14 @@ describe("reading the current list", () => {
 });
 
 describe("downloads", () => {
-  it("keeps a newer download, caches it on disk and tells listeners once", async () => {
-    const fetchMock = vi.fn(async () => json(manifest("2026-11-09T00:00:00Z", ["remote-model"])));
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
-    const changed = vi.fn();
-    subject.manifest.onChange(changed);
-    await subject.manifest.refresh();
-    expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("remote-model");
-    expect(changed).toHaveBeenCalledTimes(1);
-    const saved = JSON.parse(readFileSync(modelManifestCachePath(subject.dir), "utf8")) as { manifest: ModelManifestData };
-    expect(saved.manifest.updatedAt).toBe("2026-11-09T00:00:00Z");
-  });
-
-  it("rejects a stale download older than the current list", async () => {
-    const fetchMock = vi.fn(async () => json(manifest("2026-10-20T00:00:00Z", ["stale-model"])));
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
-    await subject.manifest.refresh();
-    expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
-    expect(existsSync(modelManifestCachePath(subject.dir))).toBe(false);
-    expect(subject.log).toHaveBeenCalledWith(expect.stringMatching(/older/));
-  });
-
-  it("ignores a bad download and keeps the last good list", async () => {
-    const bodies: Array<() => Response> = [
-      () => json("{ not json"),
-      () => json({ ...manifest("2026-11-09T00:00:00Z"), version: 2 }),
-      () => json({ ...manifest("2026-11-09T00:00:00Z"), engines: { claude: { default: "a", models: [{ id: "a", name: "a", status: "bogus" }] } } }),
-      () => json("", { status: 500 }),
-      () => json(manifest("2099-01-01T00:00:00Z", ["future-model"])),
-    ];
-    for (const body of bodies) {
-      const subject = store({ fetch: vi.fn(async () => body()) as unknown as typeof fetch });
-      await subject.manifest.refresh({ force: true });
-      expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
-      expect(existsSync(modelManifestCachePath(subject.dir))).toBe(false);
-    }
-  });
-
-  it("refuses an oversized download, stated or streamed, even when its JSON is valid", async () => {
-    const body = JSON.stringify(manifest("2026-11-09T00:00:00Z", ["big-model"]));
-    const maxBytes = body.length - 1;
-    const stream = () => new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); controller.close(); } });
-    for (const { response, maxBytes: limit } of [
-      { response: new Response(body, { status: 200, headers: { "content-length": String(body.length + 2) } }), maxBytes: body.length + 1 },
-      { response: new Response(stream(), { status: 200 }), maxBytes },
-    ]) {
-      const subject = store({ fetch: vi.fn(async () => response) as unknown as typeof fetch, maxBytes: limit });
-      await subject.manifest.refresh({ force: true });
-      expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
-    }
-    const fits = store({ fetch: vi.fn(async () => new Response(stream(), { status: 200 })) as unknown as typeof fetch, maxBytes: body.length });
-    await fits.manifest.refresh({ force: true });
-    expect(fits.manifest.current().engines.claude!.models[0]!.id).toBe("big-model");
-  });
-
-  it("drops a model id that would not reach the CLI safely", async () => {
-    for (const id of ["--skip-permissions", "bad id", "`whoami`"]) {
-      const payload = manifest("2026-11-09T00:00:00Z", ["ok-model"]);
-      payload.engines.claude!.models.push({ id, name: "x", status: "current" });
-      const subject = store({ fetch: vi.fn(async () => json(payload)) as unknown as typeof fetch });
-      await subject.manifest.refresh({ force: true });
-      expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
-    }
-    expect(CLAUDE_MODEL_ID.test("--skip-permissions")).toBe(false);
-  });
-
-  it("offline: a failed fetch keeps the current list and backs off", async () => {
-    const fetchMock = vi.fn(async () => { throw new TypeError("fetch failed"); });
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
-    await subject.manifest.refresh();
-    expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    subject.advance(MANIFEST_RETRY_MS + 1);
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("does nothing when fetching is switched off", async () => {
+  it("never fetches from the network on refresh, refreshOnDemand, or refreshInBackground", async () => {
     const fetchMock = vi.fn();
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch, env: { [MANIFEST_DISABLE_ENV]: "1" } });
+    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
     await subject.manifest.refresh({ force: true });
     await subject.manifest.refreshOnDemand();
     subject.manifest.refreshInBackground();
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("waits an hour in the background and five minutes when the list is opened", async () => {
-    const fetchMock = vi.fn(async () => json(manifest("2026-11-09T00:00:00Z", ["remote-model"])));
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    subject.advance(MANIFEST_ON_DEMAND_TTL_MS + 1);
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await subject.manifest.refreshOnDemand();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    subject.advance(MANIFEST_TTL_MS + 1);
-    await subject.manifest.refresh();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("shares one request between concurrent refreshes", async () => {
-    let answer!: (response: Response) => void;
-    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
-    const subject = store({ fetch: fetchMock as unknown as typeof fetch });
-    const first = subject.manifest.refresh({ force: true });
-    const second = subject.manifest.refreshOnDemand();
-    await Promise.resolve();
-    await Promise.resolve();
-    answer(json(manifest("2026-11-09T00:00:00Z", ["remote-model"])));
-    await Promise.all([first, second]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses the bundled copy for an engine a download left out", async () => {
-    const subject = store();
+    expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
     expect(engineCatalogFrom(subject.manifest.current(), "grok")).toBeNull();
   });
 });

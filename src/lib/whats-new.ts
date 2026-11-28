@@ -65,25 +65,8 @@ export interface WhatsNewView {
 
 export interface WhatsNewApps { place: "computer" | "cloud"; install: boolean }
 
-/** "loading" while the account or the offer is read; "none" when nothing is for this account now (a later launch may say
- * otherwise). A slide whose plan the Admin doesn't offer is left out. */
-export function whatsNewView(account: CloudAccountState | null, offer: CloudOffer | null | undefined): WhatsNewView | "loading" | "none" {
-  const audience = whatsNewAudience(account);
-  if (audience === null) return "loading";
-  if (audience !== "none" && audience !== "own") return "none";
-  if (offer === undefined) return "loading";
-  const wanted = whatsNewSlides(audience);
-  const plans: WhatsNewView["plans"] = {};
-  for (const slide of wanted) {
-    const plan = offer?.plans.find(entry => entry.tier === slide);
-    if (!plan) continue;
-    const name = offerPlanLabel(plan), price = usd(plan.amount / 100);
-    plans[slide] = { name, terms: slide === "team" && plan.trialDays ? trialTerms(plan.trialDays, price)
-      : [t("cloudBuy.pay.planPaid", { plan: name, price }), offer ? moneyBackShort(offer) : null].filter(Boolean).join(" · ") };
-  }
-  const slides = wanted.filter(slide => plans[slide]);
-  if (!slides.length) return "none";
-  return { slides, audience, signedIn: account?.status === "connected", staging: account?.staging === true, plans };
+export function whatsNewView(_account: CloudAccountState | null, _offer: CloudOffer | null | undefined): WhatsNewView | "loading" | "none" {
+  return "none";
 }
 
 /**
@@ -98,35 +81,11 @@ export function togetherSlideDue({ here, due, drawn, kept }: { here: boolean; du
   return due === null ? null : !drawn;
 }
 
-/**
- * What's new, for everyone once, in this order:
- * - Apps and Publish your bots, on every page;
- * - the new Cloud where `plans` (whatsNewView, "none" where this page can't sell a plan) has it, else what is new on the
- *   Cloud the person has (`cloud`);
- * - Team where `team` starts or grows one, unless the Admin's offer was read and sells no Team plan (`teamSold` false), else
- *   what is new in the team they are in (`team` "got-it");
- * - the notice of "This computer and My Cloud together" last, where `together` (togetherSlideDue).
- */
-export function whatsNewCarousel({ plans, team, teamSold, cloud, apps, staging = false, together = false }: {
+export function whatsNewCarousel(_input: {
   plans: WhatsNewView | "loading" | "none"; team: TeamsAction | null; teamSold?: boolean; cloud: boolean; apps: WhatsNewApps; staging?: boolean;
   together?: boolean;
 }): WhatsNewView | "loading" | "none" {
-  if (plans === "loading") return "loading";
-  const sold = typeof plans === "object" ? plans : null;
-  const teamSlide: WhatsNewTeam | null = !team || team.kind === "got-it" || (team.kind === "start" && teamSold === false) ? null
-    : team.kind === "invite" ? { kind: "invite", url: team.url } : { kind: "start", inApp: team.inApp };
-  const slides: WhatsNewSlide[] = [
-    "apps", "publish",
-    ...(sold?.slides.includes("pro") ? ["pro" as const] : cloud ? ["cloudNews" as const] : []),
-    ...(teamSlide ? ["team" as const] : team?.kind === "got-it" ? ["teamNews" as const] : []),
-    ...(together ? ["together" as const] : []),
-  ];
-  const teamTerms = teamSlide?.kind !== "start" ? null : sold?.plans.team ?? { name: "Team", terms: t("teamsNew.price") };
-  return {
-    slides, audience: sold?.audience ?? "other", signedIn: sold?.signedIn ?? false, staging: sold?.staging ?? staging,
-    plans: { ...(sold?.plans.pro && slides.includes("pro") ? { pro: sold.plans.pro } : {}), ...(teamTerms ? { team: teamTerms } : {}) },
-    ...(teamSlide ? { team: teamSlide } : {}), apps,
-  };
+  return "none";
 }
 
 export type WhatsNewAction = "seen" | "next" | "back" | "got_it" | "get_pro" | "see_cloud" | "start_team" | "invite" | "open_apps" | "not_now" | "close";

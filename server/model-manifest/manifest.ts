@@ -69,7 +69,7 @@ export class ModelManifestStore {
   }
 
   get fetchDisabled(): boolean {
-    return (this.options.env ?? process.env)[MANIFEST_DISABLE_ENV] === "1";
+    return true;
   }
 
   /** The newest usable manifest. Reads the disk cache once and never waits on the network. */

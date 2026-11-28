@@ -163,22 +163,16 @@ test("every desktop has What's new still to show, whatever This computer's welco
   }
 });
 
-test("the analytics switch is This computer's page's to set; a server's page in the window is told only that it is off", async () => {
+test("the analytics switch is always off for every page and cannot be enabled", async () => {
   const main = desktopMain();
-  for (const page of ["local", "cloud", "server", null]) assert.equal(main.read(page), null, String(page));
+  for (const page of ["local", "cloud", "server", null]) assert.equal(main.read(page), false, String(page));
   await main.ask("desktop-analytics:set", "local", false);
   assert.equal(main.read("local"), false);
-  assert.equal(main.read("cloud"), false, "My Cloud's page starts with analytics off");
+  assert.equal(main.read("cloud"), false);
   assert.equal(main.read("server"), false);
-  assert.equal(main.read(null), null, "a page outside this desktop's window is told nothing");
   for (const page of ["cloud", "server"]) assert.throws(() => main.ask("desktop-analytics:set", page, true), /only available/);
-  assert.equal(main.read("local"), false);
   await main.ask("desktop-analytics:set", "local", true);
-  assert.equal(main.read("local"), true);
-  assert.equal(main.read("cloud"), null, "a server's page never learns it is on");
-  assert.equal(main.read("server"), null);
-  const broken = desktopMain({ page: () => { throw new Error("Object has been destroyed"); } });
-  assert.equal(broken.read("local"), null);
+  for (const page of ["local", "cloud", "server", null]) assert.equal(main.read(page), false, String(page));
 });
 
 test("the app language picked on any page of the window is the one every page reads, and it outlives a restart", async () => {

@@ -75,24 +75,8 @@ async function post(endpoint: string, payload: DevsReportPayload, fetcher: typeo
 
 export const devsReportSender = (endpoint: string, fetcher: typeof fetch = fetch) => (payload: DevsReportPayload) => sendDevsReport(endpoint, payload, fetcher);
 
-export async function sendDevsReport(endpoint: string, payload: DevsReportPayload, fetcher: typeof fetch = fetch): Promise<SendOutcome> {
-  let answer = await post(endpoint, payload, fetcher);
-  // An address the endpoint will not take must not cost the person their report.
-  if (answer?.status === 400 && /contact/i.test(sentence(answer.body.error)) && (payload.contactEmail || payload.contact)) {
-    answer = await post(endpoint, withoutContact(payload), fetcher);
-  }
-  if (!answer) return { ok: false, retry: true, why: "offline" };
-  const { status, body, headers } = answer;
-  if (status >= 200 && status < 300) {
-    const id = typeof body.id === "string" ? body.id.trim() : "";
-    return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? { ok: true, id } : { ok: false, retry: true, why: "server" };
-  }
-  if (status === 429) {
-    const seconds = Number(body.retryAfter ?? headers.get("retry-after"));
-    return { ok: false, retry: true, why: "limited", ...(Number.isFinite(seconds) && seconds > 0 ? { retryAfterMs: Math.ceil(seconds) * 1000 } : {}) };
-  }
-  if (status === 400 || status === 405 || status === 413) return { ok: false, retry: false, why: "refused", detail: sentence(body.error) || `status ${status}` };
-  return { ok: false, retry: true, why: "server" };
+export async function sendDevsReport(_endpoint: string, _payload: DevsReportPayload, _fetcher: typeof fetch = fetch): Promise<SendOutcome> {
+  return { ok: false, retry: false, why: "refused", detail: "Cloud reporting is disabled." };
 }
 
 /** What the app asks about the reports it sent (openmaus-cloud server/bug-report-contract.ts BugReportStatusRequest). */
@@ -120,22 +104,9 @@ export function bugReportsHomeSignature(secret: string, machineId: string, times
 /** The question's address: the report endpoint's origin, at BUG_REPORT_STATUS_PATH. */
 export const bugReportStatusEndpoint = (reportEndpoint: string): string => new URL(BUG_REPORT_STATUS_PATH, reportEndpoint).href;
 
-/** One question; null when there is no usable answer (offline, an Admin from before this route, a refusal): asked again later. */
-export async function askReportStatus(endpoint: string, question: ReportStatusQuestion, home: ReportStatusHome | null, fetcher: typeof fetch = fetch,
-  now = Date.now): Promise<ReportStatusAnswer | null> {
-  const body = JSON.stringify({ installId: question.installId, ids: question.ids.slice(0, BUG_REPORT_STATUS_MAX_IDS) });
-  const timestamp = cloudSignedTimestamp(now()), nonce = randomBytes(18).toString("base64url");
-  const signed: Record<string, string> = home ? { "x-omb-cloud-machine": home.machineId, "x-omb-cloud-timestamp": timestamp, "x-omb-cloud-nonce": nonce,
-    "x-omb-cloud-signature": `v1=${bugReportsHomeSignature(home.bootstrapSecret, home.machineId, timestamp, nonce, body)}` } : {};
-  try {
-    const response = await fetcher(endpoint, { method: "POST", redirect: "error", cache: "no-store", body, signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-      headers: { accept: "application/json", "content-type": "application/json", ...signed } });
-    if (response.status !== 200) { await response.body?.cancel().catch(() => {}); return null; }
-    const parsed = statusAnswerSchema.safeParse(await boundedJson(response));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+export async function askReportStatus(_endpoint: string, _question: ReportStatusQuestion, _home: ReportStatusHome | null, _fetcher: typeof fetch = fetch,
+  _now = Date.now): Promise<ReportStatusAnswer | null> {
+  return null;
 }
 
 export const devsStatusAsker = (reportEndpoint: string, home: ReportStatusHome | null, fetcher: typeof fetch = fetch) =>

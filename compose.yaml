@@ -6,9 +6,9 @@ services:
     init: true
     shm_size: 512m
     build:
-      context: ./deploy/local
+      context: .
+      dockerfile: Dockerfile
       args:
-        BASE_IMAGE: ${OMB_BASE_IMAGE:-ghcr.io/milind-soni/openmausbot:latest}
         ENGINES: ${ENGINES-@anthropic-ai/claude-code @openai/codex}
     image: ${OMB_LOCAL_IMAGE:-openmausbot-local:latest}
     restart: unless-stopped

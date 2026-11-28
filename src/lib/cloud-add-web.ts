@@ -4,7 +4,7 @@ import { WHATS_NEW_SOURCES } from "@/lib/whats-new";
 
 export type CloudAddRequest = { source: CloudSource; signIn?: true };
 
-export function cloudAccountBridge() {
+export function cloudAccountBridge(): NonNullable<Window["ogb"]>["cloudAccount"] | undefined {
   return undefined;
 }
 

@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigStatus, InstanceInfo } from "@/state/store";
 import {
-  APP, CLOUD_COMPUTER_SOURCE, CLOUD_PLAN, CONNECTORS_MODE, DECIDER, EDITION, ENGINE, KEY_PROVIDER, LOCAL_VM_MODE, PLATFORM,
-  TRIAL_CREDIT, VOICE,
-} from "./analytics-allowlist";
-import {
   buildUsageSnapshot, cloudPlanFromAccount, cloudPlanFromSnapshot, sendDailySnapshot, type SnapshotState, type UsageInput, type UsageSources,
 } from "./usage-snapshot";
 

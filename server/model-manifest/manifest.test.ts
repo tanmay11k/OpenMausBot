@@ -9,7 +9,7 @@ import {
   modelManifestCachePath,
   withCliVersionGate,
 } from "./manifest.ts";
-import { CLAUDE_MODEL_ID, parseModelManifest, type ModelManifestData } from "./schema.ts";
+import { parseModelManifest, type ModelManifestData } from "./schema.ts";
 
 const NOW = Date.parse("2026-11-10T12:00:00Z");
 const scratchDirs: string[] = [];

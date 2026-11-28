@@ -42,7 +42,7 @@ import { GrokMoveDialog } from "./lazy-screens";
 import { LinkButton, NoticeCard, NoticeToast, NotNowButton } from "./NoticeCard";
 import { useDesktopNotices, useOtherDialogOpen } from "./notice-dialogs";
 import { localDesktopPage } from "./onboarding/WelcomeGate";
-import { UpdatesConsentDialog, updatesConsentBridge, useUpdatesConsent } from "./UpdatesConsent";
+import { UpdatesConsentDialog, useUpdatesConsent } from "./UpdatesConsent";
 import { useMausBotWelcomeDue } from "./MausBotWelcome";
 import { NewLookNotice, reportNewLook } from "./NewLookNotice";
 import { PhoneUpdateCard, phonesToTell, useRetiredLinkPhones } from "./PhoneUpdateNotice";
@@ -80,10 +80,10 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const { state, dispatch } = useStore();
   const remote = window.ogb?.remoteClient?.active === true;
   const local = localDesktopPage();
-  const bridge = undefined as typeof window.ogb extends { cloudAccount?: infer T } ? T : undefined;
+  const bridge = ((): NonNullable<Window["ogb"]>["cloudAccount"] | undefined => undefined)();
   const desktop = remote ? undefined : window.ogb?.desktopNotices;
   const desktopState = useDesktopNotices(desktop);
-  const planBridge = undefined as typeof window.ogb extends { cloudPlan?: infer T } ? T : undefined;
+  const planBridge = ((): NonNullable<Window["ogb"]>["cloudPlan"] | undefined => undefined)();
   const [account, setAccount] = useState<CloudAccountState | null>(null);
   const plan = useCloudPlanSnapshot(planBridge);
   const [offer, setOffer] = useState<CloudOffer | null | undefined>(undefined);
@@ -181,7 +181,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     staging: account?.staging === true, together: togetherSlide });
   const whatsNew = typeof whatsNewState === "object" ? whatsNewState : null;
   const whatsNewOwed = whatsNewState !== "none";
-  const whatsNewBlocked = useOtherDialogOpen(whatsNewOwed, true) || liveCall;
 
   const trial = plan?.trial;
   const key = trial ? trialKey(trial) : null;

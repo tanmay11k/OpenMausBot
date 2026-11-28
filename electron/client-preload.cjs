@@ -17,6 +17,5 @@ if (location.protocol === "file:") {
     platform: process.platform,
     app: { version: appVersion },
     openExternal: (url) => ipcRenderer.invoke("omb-client:open-external", url),
-    remoteClient: { active: true },
   });
 }

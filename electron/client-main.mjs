@@ -66,7 +66,11 @@ async function probeServer(rawInput) {
   try {
     health = await check("/api/health");
   } catch (error) {
-    throw new Error(`Could not reach ${origin}: ${error?.message ?? "connection failed"}`);
+    const detail = error?.message ?? "connection failed";
+    const hint = detail.includes("ERR_ADDRESS_UNREACHABLE") && process.platform === "darwin"
+      ? " — allow OpenMausBot in System Settings -> Privacy & Security -> Local Network"
+      : "";
+    throw new Error(`Could not reach ${origin}: ${detail}${hint}`);
   }
   if (!health) {
     const env = await check("/.well-known/openmausbot/environment").catch(() => null);

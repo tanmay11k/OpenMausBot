@@ -1,6 +1,6 @@
 # Upstream Porting & Self-Hosted Deployment Guide
 
-This guide documents every customization made on top of upstream OpenMausBot (`e1cc6a290`), how to port those changes cleanly onto a newer upstream release, and how to redeploy the Docker backend (`tanmay-hs@10.0.0.234`) and signed macOS thin client (`/Applications/OpenMausBot.app`).
+This guide documents every customization made on top of upstream OpenMausBot (`e1cc6a290`), how to port those changes cleanly onto a newer upstream release, and how to redeploy the Docker backend (`tanmay@10.0.0.10`) and signed macOS thin client (`/Applications/OpenMausBot.app`).
 
 ---
 
@@ -152,19 +152,21 @@ node --test \
 
 ---
 
-## 4. Remote Docker Server Deployment (`tanmay-hs@10.0.0.234`)
+## 4. Remote Docker Server Deployment (`tanmay@10.0.0.10`)
 
-The remote host runs `~/OpenMausBot` with two untracked runtime files that must stay intact across upgrades (`compose.override.yaml` and `.env`), plus the shared host directory `/home/tanmay-hs/openmausbot-shared`.
+The remote host runs `~/OpenMausBot` on `x86_64` with two untracked runtime files that must stay intact across upgrades (`compose.override.yaml` and `.env`), plus the shared host directory `/home/tanmay/openmausbot-shared`.
+
+> **Shell note:** `tanmay@10.0.0.10` uses `fish` as its default login shell, so wrap compound POSIX commands, `$(...)` substitutions, or `&&`/`||` chains passed over SSH inside `bash -c '...'` or `ssh tanmay@10.0.0.10 bash <<'EOF'`. Also note that `llama-swap` occupies `*:8080` on `10.0.0.10`, so OpenMausBot runs on port `8081`.
 
 ### Expected Server Layout & Untracked Files
 
-1. **Shared host directory** (readable/writable by container UID `1000` `maus` / `1001`):
+1. **Shared host directory** (readable/writable by container UID `1000` / `1001` `maus`):
 
 ```bash
-mkdir -p /home/tanmay-hs/openmausbot-shared
-chmod 0777 /home/tanmay-hs/openmausbot-shared
-# Or set ACLs if available on the host:
-setfacl -R -m u:1000:rwx,u:1001:rwx -m d:u:1000:rwx,d:u:1001:rwx /home/tanmay-hs/openmausbot-shared 2>/dev/null || true
+mkdir -p /home/tanmay/openmausbot-shared
+chmod 0777 /home/tanmay/openmausbot-shared
+# Set ACLs for container UIDs:
+setfacl -R -m u:1000:rwx,u:1001:rwx -m d:u:1000:rwx,d:u:1001:rwx /home/tanmay/openmausbot-shared 2>/dev/null || true
 ```
 
 2. **`~/OpenMausBot/.env`** (docker compose substitutes variables from `.env`, overriding defaults in `compose.yaml`):
@@ -172,8 +174,8 @@ setfacl -R -m u:1000:rwx,u:1001:rwx -m d:u:1000:rwx,d:u:1001:rwx /home/tanmay-hs
 ```env
 COMPOSE_PROJECT_NAME=openmausbot
 OMB_BIND_ADDRESS=127.0.0.1
-OMB_HTTP_PORT=8080
-OMB_PUBLIC_URL=http://100.86.178.123:8081
+OMB_HTTP_PORT=8081
+OMB_PUBLIC_URL=http://100.94.110.13:8081
 OMB_WEBHOOK_PUBLIC_URL=
 OMB_HTTPS_HOST=https-disabled.invalid
 OMB_BASE_IMAGE=openmausbot-source:latest
@@ -184,7 +186,7 @@ OMB_PHONE_RELAY=
 OMB_LICENSE_KEY=
 ```
 
-> **Important:** `ENGINES` in `~/OpenMausBot/.env` overrides `compose.yaml`. Ensure `@earendil-works/pi-coding-agent` remains listed in `.env`.
+> **Important:** `ENGINES` in `~/OpenMausBot/.env` overrides `compose.yaml`. Ensure `@earendil-works/pi-coding-agent` remains listed in `.env`, and keep `OMB_HTTP_PORT=8081` so Caddy does not conflict with `llama-swap` on `*:8080`.
 
 3. **`~/OpenMausBot/compose.override.yaml`** (bind mount, telemetry domain sinkhole, LAN + Tailscale Caddy ports):
 
@@ -192,9 +194,9 @@ OMB_LICENSE_KEY=
 services:
   omb:
     volumes:
-      - /home/tanmay-hs/openmausbot-shared:/data/shared
+      - /home/tanmay/openmausbot-shared:/data/shared
     environment:
-      OMB_PUBLIC_URL: "http://10.0.0.234:8081"
+      OMB_PUBLIC_URL: "http://10.0.0.10:8081"
       OMB_DISABLE_ANNOUNCEMENTS: "1"
       OMB_DISABLE_MODEL_CATALOG_FETCH: "1"
       OMB_DISABLE_MODEL_MANIFEST_FETCH: "1"
@@ -205,20 +207,20 @@ services:
     pids_limit: 512
   caddy:
     ports:
-      - "10.0.0.234:8081:80"
-      - "100.86.178.123:8081:80"
+      - "10.0.0.10:8081:80"
+      - "100.94.110.13:8081:80"
 ```
 
 ### In-Place Upgrade (Preserves `/data` Volume, Pi Config, Antigravity & Pairings)
 
 ```bash
-ssh tanmay-hs@10.0.0.234 '
+ssh tanmay@10.0.0.10 'bash -c "
   cd ~/OpenMausBot &&
   git fetch origin &&
   git reset --hard origin/main &&
   docker compose up -d --build &&
   docker compose ps
-'
+"'
 ```
 
 *(Note: `git reset --hard origin/main` leaves untracked `.env` and `compose.override.yaml` untouched.)*
@@ -226,14 +228,14 @@ ssh tanmay-hs@10.0.0.234 '
 Verify health from your Mac:
 
 ```bash
-curl -fsS http://10.0.0.234:8081/api/health
-curl -fsS http://100.86.178.123:8081/api/health
+curl -fsS http://10.0.0.10:8081/api/health
+curl -fsS http://100.94.110.13:8081/api/health
 ```
 
 ### Fresh Wipe (Only When Starting Completely Clean)
 
 ```bash
-ssh tanmay-hs@10.0.0.234 'cd ~/OpenMausBot && docker compose down -v && docker compose up -d --build'
+ssh tanmay@10.0.0.10 'bash -c "cd ~/OpenMausBot && docker compose down -v && docker compose up -d --build"'
 ```
 
 If you run `docker compose down -v`, the Docker `/data` volume is recreated empty, so re-run **Section 5** below afterwards.
@@ -249,32 +251,32 @@ Run these only after a fresh volume (`docker compose down -v`) or if `/data/.pi`
 Inside the `openmausbot-omb-1` container, query `http://10.0.0.10:8080/v1/models`, write `/data/.pi/agent/models.json` and `/data/.pi/agent/settings.json`, and call OpenMausBot's internal server API (`127.0.0.1:8799`) to refresh Pi's model list:
 
 ```bash
-ssh tanmay-hs@10.0.0.234 'docker exec openmausbot-omb-1 node -e '\''
-const fs = require("node:fs");
-const path = require("node:path");
+ssh tanmay@10.0.0.10 'bash -c "docker exec -i openmausbot-omb-1 node - <<'\''NODE'\''
+const fs = require(\"node:fs\");
+const path = require(\"node:path\");
 
 (async () => {
-  const baseUrl = "http://10.0.0.10:8080/v1";
-  const res = await fetch(`${baseUrl}/models`);
-  if (!res.ok) throw new Error(`Failed to fetch models: ${res.status}`);
+  const baseUrl = \"http://10.0.0.10:8080/v1\";
+  const res = await fetch(\`\${baseUrl}/models\`);
+  if (!res.ok) throw new Error(\`Failed to fetch models: \${res.status}\`);
   const payload = await res.json();
   const ids = (payload.data || []).map((m) => m.id).filter(Boolean);
-  if (ids.length === 0) throw new Error("No models returned from llama-swap");
+  if (ids.length === 0) throw new Error(\"No models returned from llama-swap\");
 
-  const defaultModel = ids.includes("Qwen3.8 Flash-Next Coder") ? "Qwen3.8 Flash-Next Coder" : ids[0];
+  const defaultModel = ids.includes(\"Qwen3.8 Flash-Next Coder\") ? \"Qwen3.8 Flash-Next Coder\" : ids[0];
   const modelsConfig = {
     providers: {
-      "llama-swap": {
+      \"llama-swap\": {
         baseUrl,
-        api: "openai-completions",
-        apiKey: "llama-swap",
+        api: \"openai-completions\",
+        apiKey: \"llama-swap\",
         compat: { supportsDeveloperRole: false, supportsReasoningEffort: true },
         models: ids.map((id) => ({
           id,
           name: id,
           reasoning: false,
-          input: ["text"],
-          contextWindow: id.toLowerCase().includes("inkling") ? 600000 : 131072,
+          input: [\"text\"],
+          contextWindow: id.toLowerCase().includes(\"inkling\") ? 600000 : 131072,
           maxTokens: 16384,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         })),
@@ -282,22 +284,22 @@ const path = require("node:path");
     },
   };
 
-  const agentDir = "/data/.pi/agent";
+  const agentDir = \"/data/.pi/agent\";
   fs.mkdirSync(agentDir, { recursive: true });
-  fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify(modelsConfig, null, 2));
-  fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({
-    defaultProvider: "llama-swap",
+  fs.writeFileSync(path.join(agentDir, \"models.json\"), JSON.stringify(modelsConfig, null, 2));
+  fs.writeFileSync(path.join(agentDir, \"settings.json\"), JSON.stringify({
+    defaultProvider: \"llama-swap\",
     defaultModel,
   }, null, 2));
 
-  const refresh = await fetch("http://127.0.0.1:8799/api/instances/pi/refresh-models", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: "{}",
+  const refresh = await fetch(\"http://127.0.0.1:8799/api/instances/pi/refresh-models\", {
+    method: \"POST\",
+    headers: { \"content-type\": \"application/json\" },
+    body: \"{}\",
   });
-  console.log("pi/refresh-models:", refresh.status, await refresh.text());
+  console.log(\"pi/refresh-models:\", refresh.status, await refresh.text());
 })();
-'\'''
+NODE"'
 ```
 
 ### B. Install Google Antigravity (`antigravity`)
@@ -305,13 +307,13 @@ const path = require("node:path");
 Trigger Antigravity installation on the server (requires signing in with Google in **Settings → AI** afterwards):
 
 ```bash
-ssh tanmay-hs@10.0.0.234 'docker exec openmausbot-omb-1 node -e '\''
-fetch("http://127.0.0.1:8799/api/instances/antigravity/install", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: "{}",
+ssh tanmay@10.0.0.10 'bash -c "docker exec openmausbot-omb-1 node -e '\''
+fetch(\"http://127.0.0.1:8799/api/instances/antigravity/install\", {
+  method: \"POST\",
+  headers: { \"content-type\": \"application/json\" },
+  body: \"{}\",
 }).then(async (r) => console.log(r.status, await r.text()));
-'\'''
+'\''"'
 ```
 
 ### C. Mint Pairing Codes
@@ -319,18 +321,18 @@ fetch("http://127.0.0.1:8799/api/instances/antigravity/install", {
 - **Desktop / Full Admin access:**
 
 ```bash
-ssh tanmay-hs@10.0.0.234 'cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair'
+ssh tanmay@10.0.0.10 'bash -c "cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair"'
 ```
 
 - **Mobile (chat and approvals only):**
 
 ```bash
-ssh tanmay-hs@10.0.0.234 'cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair --phone'
+ssh tanmay@10.0.0.10 'bash -c "cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair --phone"'
 # Or Android deep-link format:
-ssh tanmay-hs@10.0.0.234 'cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair --phone android'
+ssh tanmay@10.0.0.10 'bash -c "cd ~/OpenMausBot && docker compose exec -T omb openmausbot pair --phone android"'
 ```
 
-> Note: QR codes generated by the CLI encode `OMB_PUBLIC_URL` (`http://10.0.0.234:8081` from `compose.override.yaml`). When pairing over Tailscale instead of LAN, use `http://100.86.178.123:8081/pair#code=<CODE>`.
+> Note: QR codes generated by the CLI encode `OMB_PUBLIC_URL` (`http://10.0.0.10:8081` from `compose.override.yaml`). When pairing over Tailscale instead of LAN, use `http://100.94.110.13:8081/pair#code=<CODE>`.
 
 ---
 
@@ -367,7 +369,8 @@ rm -rf ~/Library/Application\ Support/OpenMausBot ~/Library/Caches/com.openmausb
 
 1. **Never pass `CSC_IDENTITY_AUTO_DISCOVERY=false` on macOS:** ad-hoc / linker-signed builds leave `Info.plist=not bound`, causing macOS Local Network privacy to block private/Tailscale connections with `net::ERR_ADDRESS_UNREACHABLE`. Always let `electron-builder` sign with your `Apple Development` certificate.
 2. **Never set `remoteClient: { active: true }` in `electron/client-preload.cjs`:** doing so switches the Settings UI into restricted companion-client mode and hides **AI**, **Devices**, **Vault**, **Spending**, **Import & export**, **Features**, and Advanced pages.
-3. **`.env` overrides `compose.yaml` `ENGINES`:** updating `ENGINES` only in `compose.yaml` won't install Pi on `10.0.0.234` unless `~/OpenMausBot/.env` on the server also includes `@earendil-works/pi-coding-agent`.
+3. **`.env` overrides `compose.yaml` `ENGINES` and ports:** updating `ENGINES` only in `compose.yaml` won't install Pi on `10.0.0.10` unless `~/OpenMausBot/.env` on the server also includes `@earendil-works/pi-coding-agent` (and keep `OMB_HTTP_PORT=8081` so Caddy does not clash with `llama-swap` on `*:8080`).
 4. **Always send `Content-Type: application/json` with `{}` on server `POST` routes:** internal endpoints like `/api/instances/pi/refresh-models` and `/api/instances/antigravity/install` reject bodyless requests with `415 {"error":"content-type must be application/json"}`.
-5. **Container port `8799` vs host Caddy port `8081`:** inside `openmausbot-omb-1`, OpenMausBot listens on `127.0.0.1:8799` (`OMB_PORT`), not `8080`. External clients connect through Caddy on host port `8081` (`10.0.0.234:8081` / `100.86.178.123:8081`).
+5. **Container port `8799` vs host Caddy port `8081`:** inside `openmausbot-omb-1`, OpenMausBot listens on `127.0.0.1:8799` (`OMB_PORT`), not `8080`. External clients connect through Caddy on host port `8081` (`10.0.0.10:8081` / `100.94.110.13:8081`).
 6. **Keep `--no-frozen-lockfile` in `Dockerfile`:** whenever `package.json` is edited (like removing `posthog-js`), Docker builds fail unless dependencies resolve cleanly or `pnpm-lock.yaml` is regenerated alongside `package.json`.
+7. **`tanmay@10.0.0.10` uses `fish` as login shell:** wrap remote SSH commands using POSIX `&&`, `||`, `$(...)`, or heredocs in `bash -c '...'` / `ssh tanmay@10.0.0.10 bash`.
